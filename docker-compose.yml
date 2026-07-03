@@ -1,0 +1,58 @@
+# =============================================================================
+# speaches-in-a-box — one OpenAI-API-compatible container for BOTH STT and TTS
+# =============================================================================
+# A single speaches (https://github.com/speaches-ai/speaches) container serving:
+#   - Speech-to-text : POST /v1/audio/transcriptions  (faster-whisper)
+#   - Text-to-speech : POST /v1/audio/speech           (Kokoro)
+#
+# Portable / self-contained: every knob comes from .env (copy .env.example -> .env).
+# CPU works out of the box; GPU is optional (see .env.example + README).
+#
+# Quickstart:
+#   cp .env.example .env
+#   docker compose up -d
+#   curl http://localhost:${HOST_PORT}/health
+# =============================================================================
+services:
+  speaches:
+    # OpenAI-compatible STT *and* TTS in one image. Default tag is a pinned CPU
+    # build (int8) — override IMAGE_TAG in .env for a newer tag or a GPU build.
+    image: ${IMAGE_TAG:-ghcr.io/speaches-ai/speaches:0.8.3-cpu}
+    container_name: speaches
+    restart: unless-stopped
+    ports:
+      # host:container — speaches always listens on 8000 inside the container.
+      - "${HOST_PORT:-8771}:8000"
+    environment:
+      # speaches picks the model PER REQUEST (clients send model=<id>).
+      # WHISPER__TTL=-1 keeps a loaded model resident (no idle eviction) so
+      # repeated short requests stay fast. Set a positive number of seconds to
+      # evict idle models and reclaim RAM.
+      WHISPER__TTL: "${WHISPER__TTL:--1}"
+      WHISPER__INFERENCE_DEVICE: "${WHISPER__INFERENCE_DEVICE:-cpu}"
+      WHISPER__COMPUTE_TYPE: "${WHISPER__COMPUTE_TYPE:-int8}"
+      # Preload both models on first boot so they exist before the first request
+      # (downloaded into the cache volume below; a no-op once cached). speaches
+      # exits loudly if an id is invalid. To DISABLE preloading and let models
+      # lazy-download on first request instead, comment out this line.
+      PRELOAD_MODELS: '["${STT_MODEL:-Systran/faster-whisper-base}", "${TTS_MODEL:-speaches-ai/Kokoro-82M-v1.0-ONNX-fp16}"]'
+    volumes:
+      # Persistent HuggingFace model cache so downloads survive restarts.
+      # A NAMED volume is used on purpose: on first mount Docker seeds it from the
+      # image's cache dir (owned by the container's uid 1000), so it is writable
+      # with no manual chown. If you switch this to a BIND mount (e.g.
+      # ./hf-hub-cache:/home/ubuntu/.cache/huggingface/hub) you MUST
+      # `chown -R 1000:1000` the host dir first, or model downloads silently fail
+      # (PermissionError -> empty cache -> /v1/audio/speech 404s). See README.
+      - hf-hub-cache:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      # Liveness = /health (NOT /v1/models — that can 200 before models are ready).
+      test: ["CMD", "curl", "--fail", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # First boot downloads models — give it room before marking unhealthy.
+      start_period: 120s
+
+volumes:
+  hf-hub-cache:

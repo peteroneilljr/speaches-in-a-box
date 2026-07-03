@@ -1,0 +1,9 @@
+# Local config (copy .env.example -> .env; never commit real .env)
+.env
+
+# Local bind-mount cache dir, if you switch away from the named volume
+hf-hub-cache/
+
+# Verify-script artifacts
+sample.mp3
+out.mp3
