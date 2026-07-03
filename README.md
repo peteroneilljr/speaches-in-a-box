@@ -140,6 +140,14 @@ and add a GPU reservation to the `speaches` service in `docker-compose.yml`:
               capabilities: [gpu]
 ```
 
+### Wire it to a Telegram agent
+
+Because the container is OpenAI-compatible, connecting a **voice-driven agent**
+is only about 150 lines. See [`telegram-agent/`](telegram-agent/) for a minimal,
+dependency-light bridge: a Telegram voice note is downloaded, transcribed by
+speaches, piped to an agent CLI (Claude Code by default, but swappable), and the
+answer is sent back — voice note → STT → agent → reply.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). speaches, faster-whisper, and Kokoro are separate
